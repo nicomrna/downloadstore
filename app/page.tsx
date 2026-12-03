@@ -1,69 +1,115 @@
-import Image from "next/image";
+import StoreFront, {
+  type StoreApp,
+  type StoreNews,
+} from '@/components/StoreFront'
+import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 
-export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
-  );
+export const dynamic = 'force-dynamic'
+
+type CodeStockRow = {
+  app_id: string
+  is_free: boolean
+  expires_at: string | null
+}
+
+const PAGE_SIZE = 1000
+
+/**
+ * PostgREST limita cada respuesta (1000 filas por defecto), así que se pagina
+ * para no subestimar el stock. Nunca se selecciona la columna `code`.
+ */
+async function fetchAvailableCodes(
+  admin: ReturnType<typeof createAdminClient>
+): Promise<CodeStockRow[]> {
+  const rows: CodeStockRow[] = []
+
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await admin
+      .from('codes')
+      .select('app_id, is_free, expires_at')
+      .eq('status', 'available')
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1)
+
+    if (error) {
+      console.error('[page] Error consultando codes:', error.message)
+      return rows
+    }
+
+    rows.push(...((data ?? []) as CodeStockRow[]))
+    if (!data || data.length < PAGE_SIZE) break
+  }
+
+  return rows
+}
+
+export default async function HomePage() {
+  const supabase = await createClient()
+  const admin = createAdminClient()
+
+  const [appsRes, codes, newsRes] = await Promise.all([
+    supabase
+      .from('apps')
+      .select('id, name, description, image_url, price')
+      .eq('is_active', true)
+      .order('created_at', { ascending: false }),
+    fetchAvailableCodes(admin),
+    supabase
+      .from('news')
+      .select('id, title, content, tag, created_at')
+      .eq('is_published', true)
+      .order('created_at', { ascending: false })
+      .limit(10),
+  ])
+
+  if (appsRes.error) console.error('[page] Error consultando apps:', appsRes.error.message)
+  if (newsRes.error) console.error('[page] Error consultando news:', newsRes.error.message)
+
+  const now = new Date()
+  const paidStockByApp = new Map<string, number>()
+  const freeStockByApp = new Map<string, number>()
+  const freeExpiryByApp = new Map<string, number>()
+
+  for (const code of codes) {
+    if (!code.is_free) {
+      paidStockByApp.set(code.app_id, (paidStockByApp.get(code.app_id) ?? 0) + 1)
+      continue
+    }
+
+    // Código gratuito vigente: sin vencimiento o con vencimiento futuro
+    if (!code.expires_at || new Date(code.expires_at) > now) {
+      freeStockByApp.set(code.app_id, (freeStockByApp.get(code.app_id) ?? 0) + 1)
+
+      if (code.expires_at) {
+        const ts = new Date(code.expires_at).getTime()
+        const current = freeExpiryByApp.get(code.app_id)
+        if (current === undefined || ts < current) freeExpiryByApp.set(code.app_id, ts)
+      }
+    }
+  }
+
+  const apps: StoreApp[] = (appsRes.data ?? []).map((app) => {
+    const expiry = freeExpiryByApp.get(app.id)
+    return {
+      id: app.id,
+      name: app.name,
+      description: app.description ?? null,
+      imageUrl: app.image_url ?? null,
+      price: Number(app.price ?? 0),
+      paidStock: paidStockByApp.get(app.id) ?? 0,
+      freeStock: freeStockByApp.get(app.id) ?? 0,
+      freeExpiresAt: expiry !== undefined ? new Date(expiry).toISOString() : null,
+    }
+  })
+
+  const news: StoreNews[] = (newsRes.data ?? []).map((item) => ({
+    id: item.id,
+    title: item.title,
+    content: item.content ?? '',
+    tag: item.tag ?? null,
+    createdAt: item.created_at,
+  }))
+
+  return <StoreFront apps={apps} news={news} />
 }

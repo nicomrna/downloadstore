@@ -1,20 +1,13 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next'
 
+/**
+ * Nota: en Next.js 16 el modo dinámico no se define globalmente en la config,
+ * sino por ruta con `export const dynamic = 'force-dynamic'`
+ * (ya incluido en app/page.tsx y app/api/claim-free/route.ts).
+ */
 const nextConfig: NextConfig = {
-  /* config options here */
-  experimental: {
-    agentFeedback: true,
-  },
-  cacheComponents: true,
-  partialPrefetching: true,
-  turbopack: {
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
-  },
-};
+  reactStrictMode: true,
+  poweredByHeader: false,
+}
 
-export default nextConfig;
+export default nextConfig
