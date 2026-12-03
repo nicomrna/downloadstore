@@ -489,7 +489,7 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
                           <div className="min-w-0">
                             <h3 className="truncate font-semibold">{app.name}</h3>
                             <p className="text-sm text-emerald-300">
-                              {app.freeStock} {app.freeStock === 1 ? 'código disponible' : 'códigos disponibles'}
+                              Disponible
                             </p>
                           </div>
                         </div>
@@ -554,8 +554,8 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
                               <p className="text-xl font-bold text-slate-100">
                                 {priceFormatter.format(app.price)}
                               </p>
-                              <p className={`text-xs ${soldOut ? 'text-red-400' : 'text-slate-400'}`}>
-                                {soldOut ? 'Sin stock' : `Stock: ${app.paidStock}`}
+                              <p className={`text-xs ${soldOut ? 'text-red-400' : 'text-emerald-400'}`}>
+                                {soldOut ? 'No disponible' : 'Disponible'}
                               </p>
                             </div>
                             <button
@@ -565,7 +565,7 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
                               className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                             >
                               <ShoppingCart className="h-4 w-4" />
-                              {soldOut ? 'Agotado' : 'Comprar'}
+                              {soldOut ? 'No disponible' : 'Comprar'}
                             </button>
                           </div>
                         </div>
