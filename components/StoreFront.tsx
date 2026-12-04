@@ -440,12 +440,6 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
             </span>
             Downloader<span className="text-emerald-400">Codes</span>
           </Link>
-          <Link
-            href="/admin"
-            className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
-          >
-            Admin
-          </Link>
         </nav>
       </header>
 
