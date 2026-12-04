@@ -161,14 +161,11 @@ export async function addCodes(formData: FormData) {
 
   if (!UUID_REGEX.test(appId)) go(back, 'error', 'Elegí una aplicación.')
 
-  const codes = [
-    ...new Set(
-      rawCodes
-        .split(/[\s,;]+/)
-        .map((c) => c.trim())
-        .filter(Boolean)
-    ),
-  ]
+  // Cada línea cuenta como 1 unidad: los códigos repetidos NO se descartan.
+  const codes = rawCodes
+    .split(/[\s,;]+/)
+    .map((c) => c.trim())
+    .filter(Boolean)
 
   if (codes.length === 0) go(back, 'error', 'Pegá al menos un código.')
   if (codes.length > MAX_CODES_PER_BATCH) {
@@ -203,10 +200,7 @@ export async function addCodes(formData: FormData) {
       expires_at: expiresAt,
     }))
 
-    const { data, error } = await admin
-      .from('codes')
-      .upsert(rows, { onConflict: 'code', ignoreDuplicates: true })
-      .select('id')
+    const { data, error } = await admin.from('codes').insert(rows).select('id')
 
     if (error) {
       console.error('[admin] addCodes:', error.message)
@@ -216,13 +210,8 @@ export async function addCodes(formData: FormData) {
     inserted += data?.length ?? 0
   }
 
-  const duplicates = codes.length - inserted
   revalidateStore(back)
-  go(
-    back,
-    'ok',
-    `${inserted} códigos cargados${duplicates > 0 ? ` (${duplicates} ya existían y se omitieron)` : ''}.`
-  )
+  go(back, 'ok', `${inserted} ${inserted === 1 ? 'código cargado' : 'códigos cargados'}.`)
 }
 
 export async function deleteCode(formData: FormData) {

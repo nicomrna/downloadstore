@@ -138,17 +138,20 @@ export default async function AdminCodesPage({
       </section>
 
       <section className={ui.card}>
-        <h2 className={ui.h2}>Stock por aplicación</h2>
+        <h2 className={ui.h2}>Disponibles y no disponibles por aplicación</h2>
+        <p className="mb-3 text-xs text-slate-500">
+          No disponible = vendido, reservado, reclamado o gratuito vencido. Cada línea cargada
+          cuenta como 1 unidad, aunque el código se repita.
+        </p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px]">
             <thead>
               <tr className="border-b border-slate-800">
                 <th className={ui.th}>Aplicación</th>
-                <th className={ui.th}>Pagos disp.</th>
-                <th className={ui.th}>Pagos usados</th>
-                <th className={ui.th}>Gratis vigentes</th>
-                <th className={ui.th}>Gratis reclamados</th>
-                <th className={ui.th}>Gratis vencidos</th>
+                <th className={ui.th}>Pagos disponibles</th>
+                <th className={ui.th}>Pagos no disponibles</th>
+                <th className={ui.th}>Gratis disponibles</th>
+                <th className={ui.th}>Gratis no disponibles</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -160,8 +163,7 @@ export default async function AdminCodesPage({
                     <td className={ui.td}>{s.paidAvailable}</td>
                     <td className={ui.td}>{s.paidUsed}</td>
                     <td className={ui.td}>{s.freeAvailable}</td>
-                    <td className={ui.td}>{s.freeClaimed}</td>
-                    <td className={ui.td}>{s.freeExpired}</td>
+                    <td className={ui.td}>{s.freeClaimed + s.freeExpired}</td>
                   </tr>
                 )
               })}
