@@ -1,25 +1,19 @@
 'use client'
 
-import {
-  useCallback,
-  useEffect,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
+  Archive,
   Check,
   Clock,
   Copy,
   Download,
   Gift,
   Loader2,
+  MessageCircle,
   Newspaper,
-  ShieldCheck,
-  ShoppingCart,
   X,
 } from 'lucide-react'
 
@@ -29,7 +23,8 @@ export type StoreApp = {
   description: string | null
   imageUrl: string | null
   price: number
-  paidStock: number
+  isArchived: boolean
+  clicks: number
   freeStock: number
   freeExpiresAt: string | null
 }
@@ -42,19 +37,26 @@ export type StoreNews = {
   createdAt: string
 }
 
+export type WhatsAppConfig = {
+  number: string
+  message: string
+}
+
 type ClaimedCode = {
   appName: string
   code: string
   expiresAt: string | null
 }
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+type Tab = 'catalog' | 'archived'
 
 const priceFormatter = new Intl.NumberFormat('es-AR', {
   style: 'currency',
   currency: 'ARS',
   maximumFractionDigits: 2,
 })
+
+const numberFormatter = new Intl.NumberFormat('es-AR')
 
 const dateFormatter = new Intl.DateTimeFormat('es-AR', {
   day: '2-digit',
@@ -68,6 +70,32 @@ const dateTimeFormatter = new Intl.DateTimeFormat('es-AR', {
   timeStyle: 'short',
   timeZone: 'America/Argentina/Buenos_Aires',
 })
+
+/** Arma el enlace wa.me reemplazando {app} y {precio} en el mensaje configurado. */
+function buildWhatsAppUrl(config: WhatsAppConfig, app: StoreApp): string {
+  const text = config.message
+    .replace(/\{app\}/g, app.name)
+    .replace(/\{precio\}/g, priceFormatter.format(app.price))
+  return `https://wa.me/${config.number}?text=${encodeURIComponent(text)}`
+}
+
+/** Registra una consulta real (clic en el botón de WhatsApp) sin bloquear la navegación. */
+function trackClick(appId: string) {
+  try {
+    const body = JSON.stringify({ appId })
+    const sent = navigator.sendBeacon('/api/track-click', new Blob([body], { type: 'application/json' }))
+    if (!sent) {
+      void fetch('/api/track-click', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: true,
+      })
+    }
+  } catch {
+    // El registro del contador nunca debe impedir abrir WhatsApp
+  }
+}
 
 /** Reloj compartido; arranca en `null` para evitar diferencias de hidratación. */
 function useNow(intervalMs = 1000) {
@@ -218,6 +246,15 @@ function AppCover({ app, className = '' }: { app: StoreApp; className?: string }
   )
 }
 
+function ConsultCount({ clicks }: { clicks: number }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+      <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+      {numberFormatter.format(clicks)} {clicks === 1 ? 'consulta' : 'consultas'}
+    </span>
+  )
+}
+
 function ClaimModal({ claimed, onClose }: { claimed: ClaimedCode; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
 
@@ -288,118 +325,34 @@ function ClaimModal({ claimed, onClose }: { claimed: ClaimedCode; onClose: () =>
   )
 }
 
-function CheckoutModal({ app, onClose }: { app: StoreApp; onClose: () => void }) {
-  const [email, setEmail] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const cleanEmail = email.trim().toLowerCase()
-
-    if (!EMAIL_REGEX.test(cleanEmail)) {
-      setError('Ingresá un email válido.')
-      return
-    }
-
-    setLoading(true)
-    setError(null)
-
-    try {
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appId: app.id, email: cleanEmail }),
-      })
-      const data: { initPoint?: string; error?: string } | null = await res
-        .json()
-        .catch(() => null)
-
-      if (!res.ok || !data?.initPoint) {
-        setError(data?.error ?? 'No pudimos iniciar el pago. Intentá nuevamente.')
-        setLoading(false)
-        return
-      }
-
-      window.location.href = data.initPoint
-    } catch {
-      setError('Error de conexión. Revisá tu internet e intentá nuevamente.')
-      setLoading(false)
-    }
-  }
-
-  return (
-    <Modal title={`Comprar ${app.name}`} onClose={onClose}>
-      <form onSubmit={handleSubmit} noValidate>
-        <div className="mb-4 flex items-center justify-between rounded-xl bg-slate-950 p-3 ring-1 ring-slate-800">
-          <span className="text-sm text-slate-400">Total a pagar</span>
-          <span className="text-lg font-bold text-slate-100">
-            {priceFormatter.format(app.price)}
-          </span>
-        </div>
-
-        <label htmlFor="buyer-email" className="mb-1.5 block text-sm font-medium text-slate-300">
-          Tu email
-        </label>
-        <input
-          id="buyer-email"
-          type="email"
-          autoComplete="email"
-          autoFocus
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="tu@email.com"
-          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-        />
-        <p className="mt-1.5 text-xs text-slate-500">
-          Enviaremos el código a este email una vez acreditado el pago.
-        </p>
-
-        {error && (
-          <p role="alert" className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            {error}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" /> Redirigiendo a Mercado Pago…
-            </>
-          ) : (
-            <>
-              <ShieldCheck className="h-4 w-4" /> Pagar con Mercado Pago
-            </>
-          )}
-        </button>
-      </form>
-    </Modal>
-  )
-}
-
-export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: StoreNews[] }) {
+export default function StoreFront({
+  apps,
+  news,
+  whatsapp,
+}: {
+  apps: StoreApp[]
+  news: StoreNews[]
+  whatsapp: WhatsAppConfig | null
+}) {
   const router = useRouter()
   const now = useNow(1000)
 
+  const [tab, setTab] = useState<Tab>('catalog')
   const [claimingId, setClaimingId] = useState<string | null>(null)
   const [claimError, setClaimError] = useState<string | null>(null)
   const [claimed, setClaimed] = useState<ClaimedCode | null>(null)
-  const [buying, setBuying] = useState<StoreApp | null>(null)
 
   const closeClaim = useCallback(() => setClaimed(null), [])
-  const closeCheckout = useCallback(() => setBuying(null), [])
 
   const freeApps = apps.filter(
     (app) =>
+      !app.isArchived &&
       app.freeStock > 0 &&
       (!app.freeExpiresAt || now === null || new Date(app.freeExpiresAt).getTime() > now)
   )
-  const paidApps = apps.filter((app) => app.price > 0)
+  const catalogApps = apps.filter((app) => !app.isArchived && app.price > 0)
+  const archivedApps = apps.filter((app) => app.isArchived)
+  const visibleApps = tab === 'catalog' ? catalogApps : archivedApps
 
   async function handleClaim(app: StoreApp) {
     if (claimingId) return
@@ -448,30 +401,26 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
           {/* Columna izquierda */}
           <div className="space-y-10 lg:col-span-8">
             {/* Códigos gratuitos */}
-            <section aria-labelledby="free-title">
-              <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-slate-900 to-slate-900 p-5 sm:p-6">
-                <div className="mb-4 flex items-center gap-2">
-                  <Gift className="h-5 w-5 text-emerald-400" aria-hidden />
-                  <h2 id="free-title" className="text-xl font-bold">
-                    Códigos Gratuitos Activos
-                  </h2>
-                </div>
+            {(freeApps.length > 0 || claimError) && (
+              <section aria-labelledby="free-title">
+                <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-slate-900 to-slate-900 p-5 sm:p-6">
+                  <div className="mb-4 flex items-center gap-2">
+                    <Gift className="h-5 w-5 text-emerald-400" aria-hidden />
+                    <h2 id="free-title" className="text-xl font-bold">
+                      Códigos Gratuitos Activos
+                    </h2>
+                  </div>
 
-                {claimError && (
-                  <p
-                    role="alert"
-                    className="mb-4 flex items-start gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300"
-                  >
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                    {claimError}
-                  </p>
-                )}
+                  {claimError && (
+                    <p
+                      role="alert"
+                      className="mb-4 flex items-start gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-300"
+                    >
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                      {claimError}
+                    </p>
+                  )}
 
-                {freeApps.length === 0 ? (
-                  <p className="rounded-xl bg-slate-950/60 p-4 text-sm text-slate-400">
-                    No hay códigos gratuitos activos en este momento. ¡Volvé pronto!
-                  </p>
-                ) : (
                   <ul className="grid gap-4 sm:grid-cols-2">
                     {freeApps.map((app) => (
                       <li
@@ -482,9 +431,7 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
                           <AppCover app={app} className="h-12 w-12 shrink-0 rounded-lg" />
                           <div className="min-w-0">
                             <h3 className="truncate font-semibold">{app.name}</h3>
-                            <p className="text-sm text-emerald-300">
-                              Disponible
-                            </p>
+                            <p className="text-sm text-emerald-300">Disponible</p>
                           </div>
                         </div>
 
@@ -509,63 +456,118 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
                       </li>
                     ))}
                   </ul>
-                )}
-              </div>
-            </section>
+                </div>
+              </section>
+            )}
 
-            {/* Aplicaciones pagas */}
+            {/* Catálogo */}
             <section aria-labelledby="apps-title">
-              <h2 id="apps-title" className="mb-4 text-xl font-bold">
-                Aplicaciones Disponibles
-              </h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 id="apps-title" className="text-xl font-bold">
+                  Aplicaciones
+                </h2>
 
-              {paidApps.length === 0 ? (
+                <div role="tablist" aria-label="Catálogo" className="inline-flex rounded-xl bg-slate-900 p-1 ring-1 ring-slate-800">
+                  {(
+                    [
+                      ['catalog', 'Disponibles', catalogApps.length],
+                      ['archived', 'Archivados', archivedApps.length],
+                    ] as const
+                  ).map(([key, label, count]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={tab === key}
+                      onClick={() => setTab(key)}
+                      className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                        tab === key
+                          ? 'bg-indigo-500 text-white'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {label} <span className="opacity-70">({count})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {visibleApps.length === 0 ? (
                 <p className="rounded-xl border border-slate-800 bg-slate-900 p-4 text-sm text-slate-400">
-                  Todavía no hay aplicaciones a la venta.
+                  {tab === 'catalog'
+                    ? 'Todavía no hay aplicaciones en el catálogo.'
+                    : 'No hay aplicaciones archivadas.'}
                 </p>
               ) : (
                 <ul className="grid gap-5 sm:grid-cols-2">
-                  {paidApps.map((app) => {
-                    const soldOut = app.paidStock <= 0
-                    return (
-                      <li
-                        key={app.id}
-                        className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 transition hover:border-slate-700"
-                      >
-                        <AppCover app={app} className="h-40 w-full" />
-                        <div className="flex flex-1 flex-col gap-3 p-4">
-                          <div>
-                            <h3 className="text-lg font-semibold">{app.name}</h3>
-                            {app.description && (
-                              <p className="mt-1 line-clamp-3 text-sm text-slate-400">
-                                {app.description}
-                              </p>
-                            )}
+                  {visibleApps.map((app) => (
+                    <li
+                      key={app.id}
+                      className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 transition hover:border-slate-700"
+                    >
+                      <div className="relative">
+                        <AppCover
+                          app={app}
+                          className={`h-40 w-full ${app.isArchived ? 'opacity-60 grayscale' : ''}`}
+                        />
+                        {app.isArchived && (
+                          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-slate-300 ring-1 ring-slate-700">
+                            <Archive className="h-3 w-3" aria-hidden /> Archivada
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-1 flex-col gap-3 p-4">
+                        <div>
+                          <h3 className="text-lg font-semibold">{app.name}</h3>
+                          {app.description && (
+                            <p className="mt-1 line-clamp-3 text-sm text-slate-400">
+                              {app.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="mt-auto space-y-3">
+                          <div className="flex items-center justify-between gap-3">
+                            <p
+                              className={`text-xl font-bold ${
+                                app.isArchived ? 'text-slate-500' : 'text-slate-100'
+                              }`}
+                            >
+                              {app.price > 0 ? priceFormatter.format(app.price) : 'Gratis'}
+                            </p>
+                            <ConsultCount clicks={app.clicks} />
                           </div>
 
-                          <div className="mt-auto flex items-end justify-between gap-3">
-                            <div>
-                              <p className="text-xl font-bold text-slate-100">
-                                {priceFormatter.format(app.price)}
-                              </p>
-                              <p className={`text-xs ${soldOut ? 'text-red-400' : 'text-emerald-400'}`}>
-                                {soldOut ? 'No disponible' : 'Disponible'}
-                              </p>
-                            </div>
+                          {app.isArchived ? (
+                            <p className="rounded-xl bg-slate-950/60 px-4 py-2.5 text-center text-sm text-slate-400">
+                              Ya no está a la venta
+                            </p>
+                          ) : whatsapp ? (
+                            <a
+                              href={buildWhatsAppUrl(whatsapp, app)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => trackClick(app.id)}
+                              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
+                            >
+                              <MessageCircle className="h-4 w-4" aria-hidden />
+                              Comprar por WhatsApp
+                            </a>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => setBuying(app)}
-                              disabled={soldOut}
-                              className="inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                              disabled
+                              className="inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-500"
                             >
-                              <ShoppingCart className="h-4 w-4" />
-                              {soldOut ? 'No disponible' : 'Comprar'}
+                              <MessageCircle className="h-4 w-4" aria-hidden />
+                              Contacto no disponible
                             </button>
-                          </div>
+                          )}
                         </div>
-                      </li>
-                    )
-                  })}
+                      </div>
+                    </li>
+                  ))}
                 </ul>
               )}
             </section>
@@ -616,7 +618,6 @@ export default function StoreFront({ apps, news }: { apps: StoreApp[]; news: Sto
       </main>
 
       {claimed && <ClaimModal claimed={claimed} onClose={closeClaim} />}
-      {buying && <CheckoutModal app={buying} onClose={closeCheckout} />}
     </div>
   )
 }

@@ -13,6 +13,8 @@ type AppRow = {
   image_url: string | null
   price: number | string
   is_active: boolean
+  is_archived: boolean
+  click_count: number | string
 }
 
 function AppFields({ app }: { app?: AppRow }) {
@@ -62,6 +64,15 @@ function AppFields({ app }: { app?: AppRow }) {
         />
         Visible en la tienda
       </label>
+      <label className="flex items-center gap-2 text-sm text-slate-300">
+        <input
+          type="checkbox"
+          name="is_archived"
+          defaultChecked={app ? app.is_archived : false}
+          className="h-4 w-4 rounded border-slate-600 bg-slate-950"
+        />
+        Archivada (ya no se vende; aparece en la pestaña Archivados)
+      </label>
     </div>
   )
 }
@@ -77,7 +88,7 @@ export default async function AdminAppsPage({
   const admin = createAdminClient()
   const { data, error: dbError } = await admin
     .from('apps')
-    .select('id, name, description, image_url, price, is_active')
+    .select('id, name, description, image_url, price, is_active, is_archived, click_count')
     .order('created_at', { ascending: false })
 
   const apps = (data ?? []) as AppRow[]
@@ -107,6 +118,14 @@ export default async function AdminAppsPage({
               <span className="font-semibold">{app.name}</span>
               <span className="flex items-center gap-3 text-sm text-slate-400">
                 {priceFormatter.format(Number(app.price))}
+                <span className="text-xs text-slate-500">
+                  {Number(app.click_count)} {Number(app.click_count) === 1 ? 'consulta' : 'consultas'}
+                </span>
+                {app.is_archived && (
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">
+                    Archivada
+                  </span>
+                )}
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs ${
                     app.is_active

@@ -9,7 +9,7 @@ const links = [
   { href: '/admin/apps', label: 'Aplicaciones' },
   { href: '/admin/codes', label: 'Códigos' },
   { href: '/admin/news', label: 'Novedades' },
-  { href: '/admin/orders', label: 'Pedidos' },
+  { href: '/admin/settings', label: 'WhatsApp' },
 ]
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {

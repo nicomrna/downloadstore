@@ -101,6 +101,7 @@ export async function createApp(formData: FormData) {
     image_url: imageUrl || null,
     price,
     is_active: formData.get('is_active') === 'on',
+    is_archived: formData.get('is_archived') === 'on',
   })
 
   if (error) {
@@ -136,6 +137,7 @@ export async function updateApp(formData: FormData) {
       image_url: imageUrl || null,
       price,
       is_active: formData.get('is_active') === 'on',
+      is_archived: formData.get('is_archived') === 'on',
     })
     .eq('id', id)
 
@@ -300,4 +302,48 @@ export async function deleteNews(formData: FormData) {
 
   revalidateStore(back)
   go(back, 'ok', 'Novedad eliminada.')
+}
+
+// --------------------------------------------------------------- WhatsApp
+
+export async function saveSettings(formData: FormData) {
+  await requireAdmin()
+  const back = '/admin/settings'
+
+  // Se aceptan espacios, +, guiones y paréntesis al pegar; se guardan solo dígitos
+  const number = str(formData, 'whatsapp_number').replace(/[\s+()-]/g, '')
+  const message = str(formData, 'whatsapp_message')
+
+  if (number !== '' && !/^[1-9]\d{7,14}$/.test(number)) {
+    go(
+      back,
+      'error',
+      'El número debe tener entre 8 y 15 dígitos, con código de país y sin ceros iniciales (ej: 5491123456789).'
+    )
+  }
+  if (!message || message.length > 500) {
+    go(back, 'error', 'El mensaje es obligatorio y puede tener hasta 500 caracteres.')
+  }
+
+  const admin = createAdminClient()
+  const { error } = await admin.from('site_settings').upsert({
+    id: 1,
+    whatsapp_number: number || null,
+    whatsapp_message: message,
+    updated_at: new Date().toISOString(),
+  })
+
+  if (error) {
+    console.error('[admin] saveSettings:', error.message)
+    go(back, 'error', 'No se pudo guardar la configuración.')
+  }
+
+  revalidateStore(back)
+  go(
+    back,
+    'ok',
+    number
+      ? 'Configuración de WhatsApp guardada.'
+      : 'Número eliminado: el botón de compra quedó desactivado en la tienda.'
+  )
 }
